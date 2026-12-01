@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>THE BACKROOMS // Level 0 & Level 1</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Three.js (3D 引擎) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 引入 Tone.js (程式生成環境音與腳步聲) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 引入 FontAwesome 圖示庫 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 引入字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Noto Sans TC', sans-serif;
+            touch-action: none; /* 防止手機端下拉重整或雙指縮放 */
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .font-mono-tech {
+            font-family: 'Share Tech Mono', monospace;
+        }
+
+        /* VHS 錄影機雜訊與掃描線效果 */
+        .vhs-overlay {
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.25) 50%
+            ), linear-gradient(
+                90deg,
+                rgba(255, 0, 0, 0.03),
+                rgba(0, 255, 0, 0.01),
+                rgba(0, 0, 255, 0.03)
+            );
+            background-size: 100% 3px, 6px 100%;
+            pointer-events: none;
+        }
+
+        /* 畫面暗角 (Vignette) */
+        .vignette {
+            box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.85);
+            pointer-events: none;
+        }
+
+        /* 虛擬搖桿外圈 */
+        #joystick-zone {
+            position: fixed;
+            bottom: 28px;
+            left: 28px;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(4px);
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 虛擬搖桿內圈圓鈕 */
+        #joystick-knob {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.65);
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.4);
+            position: absolute;
+            pointer-events: none;
+            transition: transform 0.05s ease-out;
+        }
+
+        /* 轉場黑幕 */
+        #transition-screen {
+            transition: opacity 0.6s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D 遊戲畫布容器 -->
+    <div id="canvas-container" class="fixed inset-0 w-full h-full z-0"></div>
+
+    <!-- VHS 濾鏡與暗角遮罩 -->
+    <div class="fixed inset-0 vhs-overlay z-10"></div>
+    <div class="fixed inset-0 vignette z-10"></div>
+
+    <!-- 中心準心 (微弱小白點) -->
+    <div class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-white/50 rounded-full z-20 pointer-events-none"></div>
+
+    <!-- ==================== 頂部 HUD 資訊列 ==================== -->
+    <header class="fixed top-0 left-0 w-full p-4 md:p-6 flex items-start justify-between z-20 pointer-events-none">
+        <!-- 左上角：VHS 錄影狀態與當前關卡 -->
+        <div class="flex flex-col gap-1 bg-black/50 backdrop-blur-sm px-3.5 py-2 rounded-lg border border-white/15">
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+                <span class="font-mono-tech text-xs md:text-sm text-white/90 tracking-widest">REC // CAM-01</span>
+            </div>
+            <h1 id="level-title" class="text-lg md:text-2xl font-black tracking-wider text-yellow-400 drop-shadow">
+                LEVEL 0 - 黃色大廳
+            </h1>
+            <p id="level-hint" class="text-xs text-white/75">目標：尋找發光的綠色出口進入 Level One</p>
+        </div>
+
+        <!-- 右上角：功能按鈕區 (可點擊) -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- 音效切換 -->
+            <button id="audio-btn" onclick="toggleAudio()" class="px-3 py-2 rounded-lg bg-black/60 hover:bg-black/80 border border-white/20 text-white text-xs md:text-sm flex items-center gap-1.5 backdrop-blur-sm transition active:scale-95">
+                <i id="audio-icon" class="fa-solid fa-volume-xmark text-yellow-400"></i>
+                <span class="hidden sm:inline">音效</span>
+            </button>
+
+            <!-- 重新開始按鈕 -->
+            <button onclick="restartGame()" class="px-3.5 py-2 rounded-lg bg-red-600/80 hover:bg-red-500 border border-red-400/40 text-white font-bold text-xs md:text-sm flex items-center gap-1.5 backdrop-blur-sm shadow-lg transition active:scale-95">
+                <i class="fa-solid fa-rotate-right"></i>
+                <span>重新開始</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== 右側視角滑動提示 ==================== -->
+    <div id="look-hint" class="fixed top-24 right-4 md:right-6 bg-black/50 border border-white/15 text-white/70 text-[11px] px-3 py-1.5 rounded-full z-20 pointer-events-none flex items-center gap-1.5">
+        <i class="fa-solid fa-hand-pointer"></i>
+        <span>拖曳畫面轉動上下左右視角 (或方向鍵)</span>
+    </div>
+
+    <!-- ==================== 左下角：虛擬搖桿 (移動) ==================== -->
+    <div id="joystick-zone" title="拖曳搖桿移動">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <!-- ==================== 右下角：走路 / 跑步切換與耐力條 ==================== -->
+    <div class="fixed bottom-7 right-7 z-30 flex flex-col items-end gap-2">
+        <!-- 耐力條 (Stamina) -->
+        <div class="bg-black/60 backdrop-blur-sm px-3 py-1.5 rounded-lg border border-white/15 w-36">
+            <div class="flex justify-between text-[10px] font-mono-tech text-white/80 mb-1">
+                <span id="stamina-state">STAMINA</span>
+                <span id="stamina-text">100%</span>
+            </div>
+            <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
+                <!-- 移除 transition-all 避免每幀更新卡頓，改用 origin-left + scaleX 實現零延遲流暢縮放 -->
+                <div id="stamina-bar" class="w-full h-full bg-yellow-400 origin-left will-change-transform" style="transform: scaleX(1);"></div>
+            </div>
+        </div>
+
+        <!-- 走路 / 跑步切換按鈕 -->
+        <button id="sprint-btn" onclick="toggleSprint()" class="w-20 h-20 rounded-full bg-black/65 hover:bg-black/85 border-2 border-white/30 backdrop-blur-md text-white flex flex-col items-center justify-center gap-1 shadow-xl transition active:scale-90">
+            <i id="sprint-icon" class="fa-solid fa-person-walking text-2xl text-white"></i>
+            <span id="sprint-label" class="text-xs font-bold tracking-wider">走路中</span>
+        </button>
+    </div>
+
+    <!-- ==================== 關卡轉場與通知畫面 ==================== -->
+    <div id="transition-screen" class="fixed inset-0 bg-black z-40 flex flex-col items-center justify-center pointer-events-none opacity-0">
+        <p id="transition-sub" class="font-mono-tech text-sm text-gray-400 tracking-widest mb-2">TRANSITIONING...</p>
+        <h2 id="transition-title" class="text-3xl md:text-5xl font-black text-white tracking-widest">LEVEL ONE</h2>
+    </div>
+
+    <!-- ==================== 系統浮動提示 (Toast) ==================== -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-black/85 border border-white/30 text-white px-5 py-2 rounded-full text-xs md:text-sm font-bold z-30 opacity-0 transition-opacity duration-300 pointer-events-none">
+        訊息提示
+    </div>
+
+    <!-- ==================== 遊戲核心邏輯 (Three.js + 搖桿 + 視角 + 關卡切換) ==================== -->
+    <script>
+        // --- 1. 全域變數與狀態 ---
+        let scene, camera, renderer;
+        let currentLevel = 0; // 0 = Level 0 (黃色場景), 1 = Level One (灰色環境+黑色牆壁+天花板水管), 2 = Level 2 (管道走廊)
+        let wallColliders = []; // 牆壁碰撞箱陣列
+        let exitDoorMesh = null; // 出口物體
+        let exitCollider = null; // 出口觸發區域
+        let levelLights = [];    // 場景燈光陣列
+        let levelGroup = null;   // 當前關卡的 3D 物件群組
+
+        // 玩家狀態
+        const player = {
+            x: 0,
+            y: 1.65, // 第一人稱視角高度 (公尺)
+            z: 0,
+            radius: 0.45,
+            yaw: 0,   // 左右水平轉角 (弧度)
+            pitch: 0, // 上下垂直仰俯角 (弧度)
+            isSprinting: false,
+            walkSpeed: 3.6,
+            sprintSpeed: 6.8,
+            stamina: 100,
+            bobTimer: 0
+        };
+
+        // 虛擬搖桿輸入向量 (-1 ~ 1)
+        const joyInput = { x: 0, y: 0 };
+        // 鍵盤按鍵狀態
+        const keys = {};
+
+        // 音效系統 (Tone.js)
+        let audioEnabled = false;
+        let stepSynth = null;
+        let humOsc = null;
+        let stepTimer = 0;
+
+        // 程式化生成紋理快取
+        const textures = {};
+
+        // --- 2. 初始化 Three.js 場景 ---
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 55);
+            camera.rotation.order = 'YXZ'; // 確保第一人稱先左右轉 (Y) 再上下看 (X)，避免畫面歪斜
+
+            // 關閉耗費效能的 antialias 並限制 pixelRatio 為 1.5，大幅消除移動與轉向卡頓
+            renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+            container.appendChild(renderer.domElement);
+
+            // 生成程序化質感紋理 (壁紙、地毯、混凝土、黑牆)
+            generateProceduralTextures();
+
+            // 載入 Level 0
+            loadLevel(0);
+
+            // 綁定控制事件 (搖桿、視角拖曳、鍵盤、視窗縮放)
+            setupJoystick();
+            setupLookControls();
+            setupKeyboard();
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // --- 3. 使用 Canvas 動態生成高質感材質紋理 (無外部圖片依賴) ---
+        function generateProceduralTextures() {
+            // (A) Level 0 經典黃色條紋壁紙紋理
+            const yellowWallCanvas = document.createElement('canvas');
+            yellowWallCanvas.width = 256;
+            yellowWallCanvas.height = 256;
+            const yCtx = yellowWallCanvas.getContext('2d');
+            yCtx.fillStyle = '#c8b454'; // 經典泛黃牆面底色
+            yCtx.fillRect(0, 0, 256, 256);
+            // 垂直復古花紋條紋
+            yCtx.fillStyle = 'rgba(155, 135, 45, 0.35)';
+            for (let x = 0; x < 256; x += 32) {
+                yCtx.fillRect(x, 0, 12, 256);
+            }
+            // 底部踢腳板
+            yCtx.fillStyle = '#6e5d28';
+            yCtx.fillRect(0, 236, 256, 20);
+            // 細微潮濕雜訊點
+            for (let i = 0; i < 1500; i++) {
+                yCtx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,200,0.06)';
+                yCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            textures.level0Wall = new THREE.CanvasTexture(yellowWallCanvas);
+            textures.level0Wall.wrapS = THREE.RepeatWrapping;
+            textures.level0Wall.wrapT = THREE.RepeatWrapping;
+
+            // (B) Level 0 潮濕黃褐地毯紋理
+            const carpetCanvas = document.createElement('canvas');
+            carpetCanvas.width = 256;
+            carpetCanvas.height = 256;
+            const cCtx = carpetCanvas.getContext('2d');
+            cCtx.fillStyle = '#9c893e';
+            cCtx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 4000; i++) {
+                cCtx.fillStyle = Math.random() > 0.5 ? 'rgba(60, 50, 15, 0.18)' : 'rgba(220, 200, 110, 0.12)';
+                cCtx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+            }
+            textures.level0Floor = new THREE.CanvasTexture(carpetCanvas);
+            textures.level0Floor.wrapS = THREE.RepeatWrapping;
+            textures.level0Floor.wrapT = THREE.RepeatWrapping;
+            textures.level0Floor.repeat.set(16, 16);
+
+            // (C) Level 0 辦公室天花板格柵紋理
+            const ceilCanvas = document.createElement('canvas');
+            ceilCanvas.width = 256;
+            ceilCanvas.height = 256;
+            const ceCtx = ceilCanvas.getContext('2d');
+            ceCtx.fillStyle = '#b5a663';
+            ceCtx.fillRect(0, 0, 256, 256);
+            ceCtx.strokeStyle = '#756834';
+            ceCtx.lineWidth = 4;
+            ceCtx.strokeRect(0, 0, 128, 128);
+            ceCtx.strokeRect(128, 0, 128, 128);
+            ceCtx.strokeRect(0, 128, 128, 128);
+            ceCtx.strokeRect(128, 128, 128, 128);
+            textures.level0Ceil = new THREE.CanvasTexture(ceilCanvas);
+            textures.level0Ceil.wrapS = THREE.RepeatWrapping;
+            textures.level0Ceil.wrapT = THREE.RepeatWrapping;
+            textures.level0Ceil.repeat.set(16, 16);
+
+            // (D) Level One 黑色牆壁紋理 (帶有深黑工業磚紋與粗糙質感)
+            const blackWallCanvas = document.createElement('canvas');
+            blackWallCanvas.width = 256;
+            blackWallCanvas.height = 256;
+            const bwCtx = blackWallCanvas.getContext('2d');
+            bwCtx.fillStyle = '#141517'; // 深黑色牆壁基底
+            bwCtx.fillRect(0, 0, 256, 256);
+            // 微妙的深灰接縫線，確保 3D 轉角處仍有立體輪廓
+            bwCtx.strokeStyle = '#26292e';
+            bwCtx.lineWidth = 2;
+            for (let y = 0; y < 256; y += 64) {
+                bwCtx.beginPath();
+                bwCtx.moveTo(0, y);
+                bwCtx.lineTo(256, y);
+                bwCtx.stroke();
+            }
+            for (let i = 0; i < 2000; i++) {
+                bwCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.25)';
+                bwCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            textures.level1BlackWall = new THREE.CanvasTexture(blackWallCanvas);
+            textures.level1BlackWall.wrapS = THREE.RepeatWrapping;
+            textures.level1BlackWall.wrapT = THREE.RepeatWrapping;
+
+            // (E) Level One 灰色混凝土地面與天花板紋理
+            const grayFloorCanvas = document.createElement('canvas');
+            grayFloorCanvas.width = 256;
+            grayFloorCanvas.height = 256;
+            const gfCtx = grayFloorCanvas.getContext('2d');
+            gfCtx.fillStyle = '#6b7280'; // 灰色混凝土環境
+            gfCtx.fillRect(0, 0, 256, 256);
+            gfCtx.strokeStyle = '#4b5563';
+            gfCtx.lineWidth = 3;
+            gfCtx.strokeRect(2, 2, 252, 252);
+            for (let i = 0; i < 3000; i++) {
+                gfCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(30,35,40,0.12)';
+                gfCtx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+            }
+            textures.level1GrayConcrete = new THREE.CanvasTexture(grayFloorCanvas);
+            textures.level1GrayConcrete.wrapS = THREE.RepeatWrapping;
+            textures.level1GrayConcrete.wrapT = THREE.RepeatWrapping;
+            textures.level1GrayConcrete.repeat.set(16, 16);
+        }
+
+        // --- 4. 地圖設計 (1 = 牆壁, 0 = 走道, 2 = 玩家起點, 3 = 出口) ---
+        const CELL_SIZE = 4; // 每格寬度 4 公尺
+        const WALL_HEIGHT = 3.6;
+
+        // Level 0 地圖 (11x11 迷宮，路線清晰不卡死)
+        const mapLevel0 = [
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 2, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1],
+            [1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1],
+            [1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+            [1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+
+        // Level One 地圖 (13x13 灰色環境 + 黑色牆壁倉庫區)
+        const mapLevel1 = [
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1],
+            [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1],
+            [1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+            [1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+
+        // Level 2 地圖 (15x15 幽暗工業管道迷宮)
+        const mapLevel2 = [
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1],
+            [1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+
+        // --- 5. 建立關卡 3D 環境 ---
+        function loadLevel(levelIndex) {
+            currentLevel = levelIndex;
+
+            // 清除舊場景物件
+            if (levelGroup) {
+                scene.remove(levelGroup);
+            }
+            levelGroup = new THREE.Group();
+            scene.add(levelGroup);
+            wallColliders = [];
+            exitCollider = null;
+            exitDoorMesh = null;
+
+            const isLevel0 = (levelIndex === 0);
+            const isLevel1 = (levelIndex === 1);
+            const mapData = isLevel0 ? mapLevel0 : (isLevel1 ? mapLevel1 : mapLevel2);
+            const rows = mapData.length;
+            const cols = mapData[0].length;
+            const totalW = cols * CELL_SIZE;
+            const totalD = rows * CELL_SIZE;
+
+            // 更新 UI 標題與氛圍顏色
+            const titleEl = document.getElementById('level-title');
+            const hintEl = document.getElementById('level-hint');
+
+            if (isLevel0) {
+                // Level 0：黃色迷霧與黃色日光燈氛圍
+                scene.background = new THREE.Color(0x2b240e);
+                scene.fog = new THREE.FogExp2(0x3a3010, 0.048);
+
+                titleEl.textContent = "LEVEL 0 - 黃色大廳";
+                titleEl.className = "text-lg md:text-2xl font-black tracking-wider text-yellow-400 drop-shadow";
+                hintEl.textContent = "目標：穿過黃色迷宮，碰觸綠色出口門進入 Level One";
+            } else if (isLevel1) {
+                // Level One：灰色迷霧環境 + 黑色牆壁 + 天花板水管
+                scene.background = new THREE.Color(0x4b5563);
+                scene.fog = new THREE.FogExp2(0x525866, 0.045);
+
+                titleEl.textContent = "LEVEL ONE - 黑色牆壁灰域";
+                titleEl.className = "text-lg md:text-2xl font-black tracking-wider text-gray-200 drop-shadow";
+                hintEl.textContent = "目標：穿越灰色倉庫區，尋找綠色出口門前往 Level 2";
+            } else {
+                // Level 2：深邃工業管道長廊
+                scene.background = new THREE.Color(0x181c20);
+                scene.fog = new THREE.FogExp2(0x1e242b, 0.055);
+
+                titleEl.textContent = "LEVEL 2 - 廢棄管道長廊";
+                titleEl.className = "text-lg md:text-2xl font-black tracking-wider text-sky-300 drop-shadow";
+                hintEl.textContent = "已進入 Level 2！沿著頭頂密集管線尋找最終出口門";
+            }
+
+            // 建立地板與天花板
+            const floorMat = new THREE.MeshStandardMaterial({
+                map: isLevel0 ? textures.level0Floor : textures.level1GrayConcrete,
+                roughness: 0.9
+            });
+            const ceilMat = new THREE.MeshStandardMaterial({
+                map: isLevel0 ? textures.level0Ceil : textures.level1GrayConcrete,
+                roughness: 0.85
+            });
+
+            const floorGeo = new THREE.PlaneGeometry(totalW, totalD);
+            const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.position.set(totalW / 2 - CELL_SIZE / 2, 0, totalD / 2 - CELL_SIZE / 2);
+            levelGroup.add(floorMesh);
+
+            const ceilMesh = new THREE.Mesh(floorGeo, ceilMat);
+            ceilMesh.rotation.x = Math.PI / 2;
+            ceilMesh.position.set(totalW / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalD / 2 - CELL_SIZE / 2);
+            levelGroup.add(ceilMesh);
+
+            // 若為 Level One 或 Level 2，在天花板架設 3D 工業水管
+            if (!isLevel0) {
+                buildCeilingPipes(totalW, totalD, levelIndex);
+            }
+
+            // 牆壁材質 (Level 0 為黃色壁紙，Level One 與 Level 2 為深黑色牆壁)
+            const wallMat = new THREE.MeshStandardMaterial({
+                map: isLevel0 ? textures.level0Wall : textures.level1BlackWall,
+                roughness: isLevel0 ? 0.8 : 0.65,
+                metalness: isLevel0 ? 0.05 : 0.15
+            });
+            const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+
+            // 燈板材質
+            const lightPanelGeo = new THREE.PlaneGeometry(1.4, 1.4);
+            const lightPanelMat = new THREE.MeshBasicMaterial({
+                color: isLevel0 ? 0xfff8cc : (isLevel1 ? 0xd1d5db : 0xbae6fd)
+            });
+
+            // 遍歷地圖格子生成牆壁、燈光、玩家起點與出口
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const cell = mapData[r][c];
+                    const worldX = c * CELL_SIZE;
+                    const worldZ = r * CELL_SIZE;
+
+                    if (cell === 1) {
+                        // 生成牆壁方塊
+                        const wall = new THREE.Mesh(wallGeo, wallMat);
+                        wall.position.set(worldX, WALL_HEIGHT / 2, worldZ);
+                        levelGroup.add(wall);
+
+                        // 記錄 2D 碰撞邊界盒 (AABB)
+                        wallColliders.push({
+                            minX: worldX - CELL_SIZE / 2,
+                            maxX: worldX + CELL_SIZE / 2,
+                            minZ: worldZ - CELL_SIZE / 2,
+                            maxZ: worldZ + CELL_SIZE / 2
+                        });
+                    } else {
+                        // 減少點光源密度以提升手機與電腦渲染 FPS，保留燈板視覺
+                        if ((r + c) % 4 === 0) {
+                            const panel = new THREE.Mesh(lightPanelGeo, lightPanelMat);
+                            panel.rotation.x = Math.PI / 2;
+                            panel.position.set(worldX, WALL_HEIGHT - 0.02, worldZ);
+                            levelGroup.add(panel);
+
+                            const ptLight = new THREE.PointLight(
+                                isLevel0 ? 0xffea85 : (isLevel1 ? 0xdbeafe : 0x7dd3fc),
+                                isLevel0 ? 0.95 : 1.05,
+                                16
+                            );
+                            ptLight.position.set(worldX, WALL_HEIGHT - 0.4, worldZ);
+                            levelGroup.add(ptLight);
+                        }
+
+                        if (cell === 2) {
+                            // 設置玩家出生點
+                            player.x = worldX;
+                            player.z = worldZ;
+                            player.yaw = -Math.PI / 2; // 朝向東方走道
+                            player.pitch = 0;
+                        } else if (cell === 3) {
+                            // 建立貼在牆上的綠色門出口 (傳入地圖陣列與座標以自動貼合相鄰牆面)
+                            createExitPortal(worldX, worldZ, r, c, mapData);
+                        }
+                    }
+                }
+            }
+
+            // 隨身微弱環境補光 (確保在黑牆區域也能看清轉角)
+            const playerTorch = new THREE.PointLight(isLevel0 ? 0xffeaa7 : 0xe5e7eb, isLevel0 ? 0.5 : 0.85, 11);
+            playerTorch.name = "playerTorch";
+            levelGroup.add(playerTorch);
+        }
+
+        // --- 5.5 建立天花板金屬水管系統 (Level One & Level 2 專屬) ---
+        function buildCeilingPipes(totalW, totalD, levelIndex) {
+            const pipeMat = new THREE.MeshStandardMaterial({
+                color: levelIndex === 1 ? 0x9ca3af : 0x64748b,
+                metalness: 0.72,
+                roughness: 0.35
+            });
+            const jointMat = new THREE.MeshStandardMaterial({
+                color: 0x374151,
+                metalness: 0.8,
+                roughness: 0.4
+            });
+
+            const centerX = totalW / 2 - CELL_SIZE / 2;
+            const centerZ = totalD / 2 - CELL_SIZE / 2;
+            const step = levelIndex === 1 ? CELL_SIZE : CELL_SIZE / 2; // Level 2 水管更密集
+
+            // 沿 X 軸貫穿天花板的主幹水管
+            const pipeGeoX = new THREE.CylinderGeometry(0.11, 0.11, totalW, 10);
+            const jointGeoX = new THREE.CylinderGeometry(0.15, 0.15, 0.14, 10);
+            for (let z = 0; z < totalD - CELL_SIZE; z += step) {
+                const pipeX = new THREE.Mesh(pipeGeoX, pipeMat);
+                pipeX.rotation.z = Math.PI / 2;
+                pipeX.position.set(centerX, WALL_HEIGHT - 0.18, z);
+                levelGroup.add(pipeX);
+
+                // 每隔一段距離加上水管法蘭接環
+                for (let jx = CELL_SIZE; jx < totalW - CELL_SIZE; jx += CELL_SIZE * 2) {
+                    const joint = new THREE.Mesh(jointGeoX, jointMat);
+                    joint.rotation.z = Math.PI / 2;
+                    joint.position.set(jx, WALL_HEIGHT - 0.18, z);
+                    levelGroup.add(joint);
+                }
+            }
+
+            // 沿 Z 軸交錯的次級較細水管 (高度略低一點避免穿模)
+            const pipeGeoZ = new THREE.CylinderGeometry(0.075, 0.075, totalD, 10);
+            for (let x = CELL_SIZE; x < totalW - CELL_SIZE; x += step * 1.5) {
+                const pipeZ = new THREE.Mesh(pipeGeoZ, pipeMat);
+                pipeZ.rotation.x = Math.PI / 2;
+                pipeZ.position.set(x, WALL_HEIGHT - 0.36, centerZ);
+                levelGroup.add(pipeZ);
+            }
+        }
+
+        // --- 6. 建立貼在牆上的綠色門出口 (無上方符號) ---
+        function createExitPortal(x, z, r, c, mapData) {
+            const doorGroup = new THREE.Group();
+            const halfCell = CELL_SIZE / 2;
+
+            // 檢查四周哪一側是牆壁 (1)，讓門自動緊貼在牆面上
+            if (mapData[r] && mapData[r][c + 1] === 1) {
+                // 貼在東側牆面
+                doorGroup.position.set(x + halfCell - 0.04, 0, z);
+                doorGroup.rotation.y = -Math.PI / 2;
+            } else if (mapData[r] && mapData[r][c - 1] === 1) {
+                // 貼在西側牆面
+                doorGroup.position.set(x - halfCell + 0.04, 0, z);
+                doorGroup.rotation.y = Math.PI / 2;
+            } else if (mapData[r + 1] && mapData[r + 1][c] === 1) {
+                // 貼在南側牆面
+                doorGroup.position.set(x, 0, z + halfCell - 0.04);
+                doorGroup.rotation.y = Math.PI;
+            } else {
+                // 貼在北側牆面
+                doorGroup.position.set(x, 0, z - halfCell + 0.04);
+                doorGroup.rotation.y = 0;
+            }
+
+            // 門框 (深綠色金屬框)
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.5 });
+            const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.55, 0.08), frameMat);
+            frameMesh.position.y = 1.275;
+            doorGroup.add(frameMesh);
+
+            // 綠色門板主體
+            const doorMat = new THREE.MeshStandardMaterial({
+                color: 0x16a34a,
+                emissive: 0x059669,
+                emissiveIntensity: 0.45,
+                roughness: 0.4
+            });
+            exitDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.42, 0.1), doorMat);
+            exitDoorMesh.position.set(0, 1.21, 0.02);
+            doorGroup.add(exitDoorMesh);
+
+            // 門把手
+            const handleMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.8, roughness: 0.2 });
+            const handleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.08), handleMat);
+            handleMesh.position.set(0.48, 1.15, 0.09);
+            doorGroup.add(handleMesh);
+
+            // 門前柔和綠光提示
+            const doorLight = new THREE.PointLight(0x22c55e, 1.4, 10);
+            doorLight.position.set(0, 1.6, 0.8);
+            doorGroup.add(doorLight);
+
+            levelGroup.add(doorGroup);
+
+            // 設定靠近門時的自動觸發範圍
+            exitCollider = { x: doorGroup.position.x, z: doorGroup.position.z, radius: 1.55 };
+        }
+
+        // --- 7. 虛擬搖桿控制邏輯 (支援觸控與滑鼠) ---
+        function setupJoystick() {
+            const zone = document.getElementById('joystick-zone');
+            const knob = document.getElementById('joystick-knob');
+            const maxRadius = 42;
+            let activeTouchId = null;
+            let isMouseDragging = false;
+
+            function updateKnob(clientX, clientY) {
+                const rect = zone.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+
+                let dx = clientX - centerX;
+                let dy = clientY - centerY;
+                const dist = Math.hypot(dx, dy);
+
+                if (dist > maxRadius) {
+                    dx = (dx / dist) * maxRadius;
+                    dy = (dy / dist) * maxRadius;
+                }
+
+                knob.style.transform = `translate(${dx}px, ${dy}px)`;
+                joyInput.x = dx / maxRadius; // 左右平移 (-1 ~ 1)
+                joyInput.y = dy / maxRadius; // 前後移動 (-1 ~ 1)
+            }
+
+            function resetKnob() {
+                knob.style.transform = `translate(0px, 0px)`;
+                joyInput.x = 0;
+                joyInput.y = 0;
+                activeTouchId = null;
+                isMouseDragging = false;
+            }
+
+            // 觸控事件
+            zone.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (activeTouchId === null && e.changedTouches.length > 0) {
+                    const touch = e.changedTouches[0];
+                    activeTouchId = touch.identifier;
+                    updateKnob(touch.clientX, touch.clientY);
+                }
+            }, { passive: false });
+
+            window.addEventListener('touchmove', (e) => {
+                if (activeTouchId === null) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === activeTouchId) {
+                        updateKnob(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+                        break;
+                    }
+                }
+            }, { passive: false });
+
+            window.addEventListener('touchend', (e) => {
+                if (activeTouchId === null) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === activeTouchId) {
+                        resetKnob();
+                        break;
+                    }
+                }
+            });
+
+            // 滑鼠拖曳搖桿支援 (方便電腦測試搖桿)
+            zone.addEventListener('mousedown', (e) => {
+                e.stopPropagation();
+                isMouseDragging = true;
+                updateKnob(e.clientX, e.clientY);
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (isMouseDragging) updateKnob(e.clientX, e.clientY);
+            });
+            window.addEventListener('mouseup', () => {
+                if (isMouseDragging) resetKnob();
+            });
+        }
+
+        // --- 8. 第一人稱視角上下左右轉動 (支援畫面滑動與滑鼠拖曳) ---
+        function setupLookControls() {
+            const container = document.getElementById('canvas-container');
+            let lookTouchId = null;
+            let lastX = 0;
+            let lastY = 0;
+            let isMouseLook = false;
+
+            const sensitivity = 0.0045;
+            const maxPitch = Math.PI / 2.2; // 限制上下抬頭低頭最大角度約 82 度
+
+            // 觸控畫面轉動視角 (多點觸控獨立運作，可邊走邊轉頭)
+            container.addEventListener('touchstart', (e) => {
+                if (lookTouchId === null && e.changedTouches.length > 0) {
+                    const t = e.changedTouches[0];
+                    lookTouchId = t.identifier;
+                    lastX = t.clientX;
+                    lastY = t.clientY;
+                }
+            }, { passive: true });
+
+            container.addEventListener('touchmove', (e) => {
+                if (lookTouchId === null) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (t.identifier === lookTouchId) {
+                        const deltaX = t.clientX - lastX;
+                        const deltaY = t.clientY - lastY;
+                        lastX = t.clientX;
+                        lastY = t.clientY;
+
+                        player.yaw -= deltaX * sensitivity;
+                        player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch - deltaY * sensitivity));
+                        break;
+                    }
+                }
+            }, { passive: true });
+
+            container.addEventListener('touchend', (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === lookTouchId) {
+                        lookTouchId = null;
+                        break;
+                    }
+                }
+            });
+
+            // 電腦滑鼠按住拖曳轉動視角
+            container.addEventListener('mousedown', (e) => {
+                isMouseLook = true;
+                lastX = e.clientX;
+                lastY = e.clientY;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isMouseLook) return;
+                const deltaX = e.clientX - lastX;
+                const deltaY = e.clientY - lastY;
+                lastX = e.clientX;
+                lastY = e.clientY;
+
+                player.yaw -= deltaX * sensitivity;
+                player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch - deltaY * sensitivity));
+            });
+
+            window.addEventListener('mouseup', () => {
+                isMouseLook = false;
+            });
+        }
+
+        // --- 9. 鍵盤輔助控制 (WASD 移動 + 方向鍵轉視角 + Shift 切換跑步) ---
+        function setupKeyboard() {
+            window.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+                    toggleSprint();
+                }
+            });
+            window.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+        }
+
+        // --- 10. 走路與跑步狀態切換 ---
+        function toggleSprint() {
+            if (!player.isSprinting && player.stamina < 10) {
+                showToast("體力過低，請先停下休息恢復體力！");
+                return;
+            }
+            player.isSprinting = !player.isSprinting;
+            updateSprintUI();
+        }
+
+        function updateSprintUI() {
+            const btn = document.getElementById('sprint-btn');
+            const icon = document.getElementById('sprint-icon');
+            const label = document.getElementById('sprint-label');
+
+            if (player.isSprinting) {
+                btn.className = "w-20 h-20 rounded-full bg-yellow-500/80 border-2 border-yellow-200 backdrop-blur-md text-black flex flex-col items-center justify-center gap-1 shadow-[0_0_20px_rgba(234,179,8,0.6)] transition active:scale-90";
+                icon.className = "fa-solid fa-person-running text-2xl text-black";
+                label.textContent = "跑步中";
+            } else {
+                btn.className = "w-20 h-20 rounded-full bg-black/65 hover:bg-black/85 border-2 border-white/30 backdrop-blur-md text-white flex flex-col items-center justify-center gap-1 shadow-xl transition active:scale-90";
+                icon.className = "fa-solid fa-person-walking text-2xl text-white";
+                label.textContent = "走路中";
+            }
+        }
+
+        // --- 11. 圓形與方塊碰撞檢測 (允許貼牆滑行不卡死) ---
+        function checkWallCollision(nextX, nextZ) {
+            const r = player.radius;
+            for (let i = 0; i < wallColliders.length; i++) {
+                const box = wallColliders[i];
+                const closestX = Math.max(box.minX, Math.min(nextX, box.maxX));
+                const closestZ = Math.max(box.minZ, Math.min(nextZ, box.maxZ));
+                const dx = nextX - closestX;
+                const dz = nextZ - closestZ;
+                if ((dx * dx + dz * dz) < (r * r)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // --- 12. 碰到出口自動進入 Level One / Level 2 / 通關 ---
+        let isTransitioning = false;
+        function checkExitTrigger() {
+            if (!exitCollider || isTransitioning) return;
+
+            const dist = Math.hypot(player.x - exitCollider.x, player.z - exitCollider.z);
+            if (dist < exitCollider.radius) {
+                isTransitioning = true;
+                playPortalSound();
+
+                const screen = document.getElementById('transition-screen');
+                const tSub = document.getElementById('transition-sub');
+                const tTitle = document.getElementById('transition-title');
+
+                if (currentLevel === 0) {
+                    // 從 Level 0 自動進入 Level One
+                    tSub.textContent = "EXIT REACHED // 傳送中";
+                    tTitle.textContent = "LEVEL ONE";
+                    tTitle.className = "text-3xl md:text-5xl font-black text-gray-200 tracking-widest";
+                    screen.style.opacity = "1";
+
+                    setTimeout(() => {
+                        loadLevel(1);
+                        showToast("已進入 Level One (灰色環境 / 黑色牆壁 / 天花板水管)");
+                        setTimeout(() => {
+                            screen.style.opacity = "0";
+                            isTransitioning = false;
+                        }, 400);
+                    }, 650);
+                } else if (currentLevel === 1) {
+                    // 從 Level One 自動進入 Level 2
+                    tSub.textContent = "DESCENDING // 深入管道層";
+                    tTitle.textContent = "LEVEL 2";
+                    tTitle.className = "text-3xl md:text-5xl font-black text-sky-300 tracking-widest";
+                    screen.style.opacity = "1";
+
+                    setTimeout(() => {
+                        loadLevel(2);
+                        showToast("已進入 Level 2 (廢棄管道長廊)");
+                        setTimeout(() => {
+                            screen.style.opacity = "0";
+                            isTransitioning = false;
+                        }, 400);
+                    }, 650);
+                } else {
+                    // 在 Level 2 碰到最終出口
+                    tSub.textContent = "ESCAPED // 探索完成";
+                    tTitle.textContent = "成功逃離 LEVEL 2";
+                    tTitle.className = "text-3xl md:text-5xl font-black text-emerald-400 tracking-widest";
+                    screen.style.opacity = "1";
+
+                    setTimeout(() => {
+                        showToast("恭喜通關所有樓層！已為你回到 Level 0");
+                        loadLevel(0);
+                        setTimeout(() => {
+                            screen.style.opacity = "0";
+                            isTransitioning = false;
+                        }, 500);
+                    }, 1200);
+                }
+            }
+        }
+
+        // --- 13. 重新開始功能 ---
+        function restartGame() {
+            if (isTransitioning) return;
+            isTransitioning = true;
+
+            const screen = document.getElementById('transition-screen');
+            document.getElementById('transition-sub').textContent = "SYSTEM RESET // 重置時間線";
+            document.getElementById('transition-title').textContent = "LEVEL 0";
+            document.getElementById('transition-title').className = "text-3xl md:text-5xl font-black text-yellow-400 tracking-widest";
+            screen.style.opacity = "1";
+
+            // 重置玩家狀態
+            player.isSprinting = false;
+            player.stamina = 100;
+            updateSprintUI();
+
+            setTimeout(() => {
+                loadLevel(0);
+                showToast("遊戲已重新開始 (回到 Level 0 起點)");
+                setTimeout(() => {
+                    screen.style.opacity = "0";
+                    isTransitioning = false;
+                }, 350);
+            }, 450);
+        }
+
+        // --- 14. 音效系統 (腳步聲與日光燈電流嗡嗡聲) ---
+        function toggleAudio() {
+            audioEnabled = !audioEnabled;
+            const icon = document.getElementById('audio-icon');
+
+            if (audioEnabled) {
+                Tone.start();
+                if (!stepSynth) {
+                    stepSynth = new Tone.MembraneSynth({
+                        pitchDecay: 0.04,
+                        octaves: 2,
+                        envelope: { attack: 0.005, decay: 0.12, sustain: 0 }
+                    }).toDestination();
+                    stepSynth.volume.value = -16;
+                }
+                if (!humOsc) {
+                    humOsc = new Tone.Oscillator(60, "sawtooth").toDestination();
+                    humOsc.volume.value = -34;
+                    humOsc.start();
+                } else {
+                    humOsc.start();
+                }
+                icon.className = "fa-solid fa-volume-high text-emerald-400";
+                showToast("環境音效與腳步聲已開啟");
+            } else {
+                if (humOsc) humOsc.stop();
+                icon.className = "fa-solid fa-volume-xmark text-yellow-400";
+                showToast("音效已靜音");
+            }
+        }
+
+        function playFootstep() {
+            if (!audioEnabled || !stepSynth) return;
+            try {
+                stepSynth.triggerAttackRelease(currentLevel === 0 ? "C2" : "E2", "32n");
+            } catch (e) {}
+        }
+
+        function playPortalSound() {
+            if (!audioEnabled || !stepSynth) return;
+            try {
+                stepSynth.triggerAttackRelease("G3", "8n");
+            } catch (e) {}
+        }
+
+        // --- 15. 主動畫與物理更新迴圈 ---
+        const clock = new THREE.Clock();
+        const staminaBarEl = document.getElementById('stamina-bar');
+        const staminaTextEl = document.getElementById('stamina-text');
+        const staminaStateEl = document.getElementById('stamina-state');
+        let lastDisplayedStamina = -1;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // 鍵盤轉視角輔助 (方向鍵上下左右)
+            const keyLookSpeed = 2.0 * dt;
+            const maxPitch = Math.PI / 2.2;
+            if (keys['ArrowLeft']) player.yaw += keyLookSpeed;
+            if (keys['ArrowRight']) player.yaw -= keyLookSpeed;
+            if (keys['ArrowUp']) player.pitch = Math.min(maxPitch, player.pitch + keyLookSpeed * 0.8);
+            if (keys['ArrowDown']) player.pitch = Math.max(-maxPitch, player.pitch - keyLookSpeed * 0.8);
+
+            // 合併搖桿與鍵盤 WASD 移動輸入
+            let moveForward = -joyInput.y;
+            let moveRight = joyInput.x;
+            if (keys['KeyW']) moveForward += 1;
+            if (keys['KeyS']) moveForward -= 1;
+            if (keys['KeyD']) moveRight += 1;
+            if (keys['KeyA']) moveRight -= 1;
+
+            const inputLen = Math.hypot(moveForward, moveRight);
+            if (inputLen > 1) {
+                moveForward /= inputLen;
+                moveRight /= inputLen;
+            }
+
+            const isMoving = inputLen > 0.08 && !isTransitioning;
+
+            // 體力條增減邏輯：
+            // 1. 跑步移動時：每 0.1 秒消耗 1 格體力（即每秒消耗 10 格，共 100 格），耗盡時自動切回走路
+            // 2. 走路移動或站立時：不會消耗體力，且每秒逐步恢復 15 格體力
+            if (isMoving && player.isSprinting) {
+                player.stamina = Math.max(0, player.stamina - 10 * dt);
+                if (player.stamina <= 0) {
+                    player.isSprinting = false;
+                    updateSprintUI();
+                    showToast("體力耗盡，已自動切回走路");
+                }
+            } else {
+                player.stamina = Math.min(100, player.stamina + 15 * dt);
+            }
+
+            // 使用 GPU scaleX 無延遲更新體力條寬度與顏色
+            const ratio = player.stamina / 100;
+            staminaBarEl.style.transform = `scaleX(${ratio})`;
+            if (player.stamina <= 25) {
+                staminaBarEl.style.backgroundColor = '#ef4444'; // 體力低於 25% 變紅色警告
+            } else if (isMoving && player.isSprinting) {
+                staminaBarEl.style.backgroundColor = '#facc15'; // 跑步消耗中顯示黃色
+            } else {
+                staminaBarEl.style.backgroundColor = '#34d399'; // 走路或站立恢復中顯示綠色
+            }
+
+            const roundedStamina = Math.round(player.stamina);
+            if (roundedStamina !== lastDisplayedStamina) {
+                lastDisplayedStamina = roundedStamina;
+                staminaTextEl.textContent = `${roundedStamina} / 100`;
+                staminaStateEl.textContent = (isMoving && player.isSprinting) ? "SPRINTING" : (player.stamina < 100 ? "RECOVERING" : "READY");
+            }
+
+            // 計算第一人稱水平移動向量（跑步速度較快、走路速度較慢）
+            if (isMoving) {
+                const speed = player.isSprinting ? player.sprintSpeed : player.walkSpeed;
+                const sinYaw = Math.sin(player.yaw);
+                const cosYaw = Math.cos(player.yaw);
+
+                // 前進方向 (-sinYaw, -cosYaw) 與右移方向 (cosYaw, -sinYaw)
+                const vx = (-sinYaw * moveForward + cosYaw * moveRight) * speed * dt;
+                const vz = (-cosYaw * moveForward - sinYaw * moveRight) * speed * dt;
+
+                // 分軸碰撞檢測，實現貼牆平滑滑動
+                if (!checkWallCollision(player.x + vx, player.z)) {
+                    player.x += vx;
+                }
+                if (!checkWallCollision(player.x, player.z + vz)) {
+                    player.z += vz;
+                }
+
+                // 走路／跑步視角上下晃動 (Head Bobbing) 與腳步聲
+                const bobFreq = player.isSprinting ? 14 : 9;
+                const bobAmp = player.isSprinting ? 0.085 : 0.045;
+                player.bobTimer += dt * bobFreq;
+                camera.position.y = player.y + Math.sin(player.bobTimer) * bobAmp;
+
+                stepTimer += dt * (player.isSprinting ? 2.8 : 1.7);
+                if (stepTimer >= 1) {
+                    stepTimer = 0;
+                    playFootstep();
+                }
+            } else {
+                // 站立時平滑恢復視角高度
+                camera.position.y += (player.y - camera.position.y) * 10 * dt;
+            }
+
+            // 更新攝影機位置與第一人稱旋轉角度
+            camera.position.x = player.x;
+            camera.position.z = player.z;
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+
+            // 同步隨身微弱光源位置
+            const torch = levelGroup ? levelGroup.getObjectByName("playerTorch") : null;
+            if (torch) {
+                torch.position.set(player.x, player.y, player.z);
+            }
+
+            // 出口觸發檢測
+            checkExitTrigger();
+
+            renderer.render(scene, camera);
+        }
+
+        // --- 16. 視窗尺寸自適應與提示訊息 ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 2400);
+        }
+
+        // 啟動遊戲
+        window.onload = function () {
+            initThree();
+            animate();
+        };
+    </script>
+</body>
+</html>
